@@ -36,6 +36,8 @@ def validate_asr(cfg):
     for key in ('asr_direction_min_coverage', 'asr_direction_min_consistency'):
         if not 0 <= cfg.get(key, 0.2 if key.endswith('coverage') else 0.6) <= 1:
             raise ValueError('Direction aggregation thresholds must be in 0..1')
+    if not 0.2 <= cfg.get('sentence_direction_hold_seconds', 2.0) <= 10:
+        raise ValueError('sentence_direction_hold_seconds must be in 0.2..10 seconds')
 
 
 @dataclass(frozen=True)

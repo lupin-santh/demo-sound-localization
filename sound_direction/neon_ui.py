@@ -349,5 +349,6 @@ class CyberpunkView:
                 text, color = owner.tr('playback_complete'), COLORS['muted']
             else:
                 prefix = owner.tr('demo_audio') if owner.args.demo else ''
-                text, color = prefix+owner.tr('speak'), COLORS['muted']
+                prompt = 'speak_live' if owner.voice_direction_mode and not owner.sentence_direction_mode else 'speak'
+                text, color = prefix+owner.tr(prompt), COLORS['muted']
             owner.footer.configure(text=text, fg=color)

@@ -15,16 +15,18 @@ if [[ " $* " != *" --probe "* ]]; then
     fi
   fi
   if [[ " $* " != *" --demo "* ]]; then
-    if ! "$task_python" -c 'import webrtcvad' >/dev/null 2>&1; then
-      set -- --no-vad "$@"
-      echo 'WebRTC VAD is unavailable; starting live direction without voice filtering.' >&2
+    if [[ " $* " != *" --no-vad "* ]] &&
+       ! "$task_python" -c 'import webrtcvad' >/dev/null 2>&1; then
+      echo 'WebRTC VAD is required. Install requirements-vad.txt; raw localization diagnostics require explicit --no-vad.' >&2
+      exit 1
     fi
     model_name=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
-    if ! "$task_python" -c 'import sherpa_onnx' >/dev/null 2>&1 ||
-       [[ ! -f "$sound_root/models/$model_name/model.int8.onnx" &&
-          ! -f "$sound_root/../sound_loca_demo/models/$model_name/model.int8.onnx" ]]; then
-      set -- --no-asr "$@"
-      echo 'SenseVoice is unavailable; transcription is disabled.' >&2
+    if [[ " $* " != *" --no-asr "* ]] &&
+       { ! "$task_python" -c 'import sherpa_onnx' >/dev/null 2>&1 ||
+         [[ ! -f "$sound_root/models/$model_name/model.int8.onnx" &&
+            ! -f "$sound_root/../sound_loca_demo/models/$model_name/model.int8.onnx" ]]; }; then
+      echo 'SenseVoice is required for sentence-confirmed direction. Prepare the model and install requirements-asr.txt, or explicitly use --no-asr.' >&2
+      exit 1
     fi
   fi
 fi

@@ -137,6 +137,7 @@ class Application:
         cfg.update(vad_enabled=not (args.demo or args.no_vad),
                    asr_enabled=not (args.demo or args.no_asr))
         self.voice_direction_mode = bool(cfg['vad_enabled'])
+        self.sentence_direction_mode = self.voice_direction_mode and not args.live_direction
         self.direction_half_width = cfg.get('direction_sector_deg', 30)//2
         self.root = tk.Tk()
         self.language = cfg.get('ui_language', 'zh')
@@ -243,7 +244,8 @@ class Application:
         try:
             localizer = Pipeline(self.cfg)
             segmenter = UtteranceSegmenter(self.cfg)
-            live_direction = LiveDirection(self.cfg) if self.voice_direction_mode else None
+            live_direction = (LiveDirection(self.cfg)
+                              if self.voice_direction_mode and not self.sentence_direction_mode else None)
             if self.args.demo:
                 step = 0
                 while not stop.is_set():
@@ -333,17 +335,20 @@ class Application:
                 if calibration is not None:
                     self.noise_calibration = calibration
                 self.last_result = now
-                if self.voice_direction_mode:
+                if self.voice_direction_mode and not self.sentence_direction_mode:
                     self.live_direction = value.get('live_direction', self.live_direction)
                     if self.live_direction['angle'] is not None:
                         self.display_angle = self.live_direction['angle']
-                else:
+                elif not self.voice_direction_mode:
                     tracked_angle, _ = self.tracker.update(value, now)
                     self.display_angle = tracked_angle
         if self.retry_pending and not self.worker.is_alive():
             self.start_capture()
         self.poll_asr()
-        if self.voice_direction_mode:
+        if self.sentence_direction_mode:
+            self.alive = (self.live_direction['angle'] is not None
+                          and now < self.live_direction['valid_until'] and not self.error)
+        elif self.voice_direction_mode:
             self.alive = (self.live_direction['angle'] is not None
                           and now < self.live_direction['valid_until']
                           and now-self.last_result < 1.0
@@ -416,6 +421,16 @@ class Application:
                             self.transcripts.append((event['text'], event['direction_deg']))
                             self.transcripts = self.transcripts[-20:]
                             self.render_transcripts()
+                            if (self.sentence_direction_mode
+                                    and event.get('reason') in ('silence', 'end_of_input')
+                                    and event.get('direction_deg') is not None):
+                                self.live_direction = {
+                                    'angle': event['direction_deg'],
+                                    'consistency': event.get('direction_consistency', 0.0),
+                                    'valid_until': (time.monotonic()
+                                        + self.cfg.get('sentence_direction_hold_seconds', 2.0)),
+                                }
+                                self.display_angle = event['direction_deg']
                         self.asr_message_key = 'asr_result' if length_ok else 'asr_filtered'
                         self.asr_result_seconds = event['recognition_seconds']
                     else:
@@ -471,6 +486,8 @@ def main():
     parser.add_argument('--probe', action='store_true', help='Headless capture diagnostics as JSON')
     parser.add_argument('--no-vad', action='store_true', help='Disable WebRTC voice filtering')
     parser.add_argument('--no-asr', action='store_true', help='Disable offline speech transcription')
+    parser.add_argument('--live-direction', action='store_true',
+                        help='Diagnostic mode: update direction before sentence recognition')
     parser.add_argument('--seconds', type=float, default=5)
     parser.add_argument('--smoke-seconds', type=float, help=argparse.SUPPRESS)
     args = parser.parse_args()
