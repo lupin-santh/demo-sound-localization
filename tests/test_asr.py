@@ -126,6 +126,27 @@ class SegmenterTests(unittest.TestCase):
         self.assertAlmostEqual(conflicting.direction_coverage, 1.0)
         self.assertEqual(format_transcript('你好', None), '[Direction unknown] 你好')
 
+    def test_stable_dominant_cluster_recovers_from_outliers_and_low_coverage(self):
+        self.cfg['asr_max_seconds'] = 10
+        segmenter = UtteranceSegmenter(self.cfg)
+        for angle in (90, 100, 110, 100, 90, 280):
+            segmenter.feed(np.ones(100, dtype=np.int16), True, self.direction(angle))
+        for _ in range(24):
+            segmenter.feed(np.ones(100, dtype=np.int16), True, self.direction(250, active=False))
+        result = segmenter.finish()[0]
+        self.assertAlmostEqual(result.direction_deg, 100, delta=3)
+        self.assertGreaterEqual(result.direction_consistency, 0.8)
+        self.assertAlmostEqual(result.direction_coverage, 0.2)
+        self.assertEqual(result.direction_reasons, ())
+        for angle in (0, 60, 120, 180, 240, 300):
+            segmenter.feed(np.ones(100, dtype=np.int16), True, self.direction(angle))
+        for _ in range(24):
+            segmenter.feed(np.ones(100, dtype=np.int16), True, self.direction(250, active=False))
+        scattered = segmenter.finish()[0]
+        self.assertIsNone(scattered.direction_deg)
+        self.assertIn('insufficient_coverage', scattered.direction_reasons)
+        self.assertIn('low_consistency', scattered.direction_reasons)
+
     def test_consecutive_sentences_do_not_share_directions(self):
         segmenter = UtteranceSegmenter(self.cfg)
         segmenter.feed(np.ones(300, dtype=np.int16), True, self.direction(40))

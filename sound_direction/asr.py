@@ -138,8 +138,41 @@ class UtteranceSegmenter:
             reasons.append('insufficient_coverage')
         if consistency < self.direction_min_consistency:
             reasons.append('low_consistency')
-        known = valid_samples > 0 and not reasons
-        angle = math.degrees(math.atan2(sine, cosine)) % 360 if known else None
+        stable_cluster = False
+        best_cluster = None
+        if reasons and weight_sum:
+            # 整句受离群帧或电平覆盖率影响时，仅接受占主导且足够长的稳定方向簇。
+            for _, _, anchor, _ in self.direction_spans:
+                cluster_sine = cluster_cosine = cluster_weight = cluster_samples = 0.0
+                for start, end, angle, confidence in self.direction_spans:
+                    length = max(0, min(end, limit)-start)
+                    if not length or abs((angle-anchor+180) % 360-180) > 45:
+                        continue
+                    weight = length*confidence
+                    radians = math.radians(angle)
+                    cluster_sine += weight*math.sin(radians)
+                    cluster_cosine += weight*math.cos(radians)
+                    cluster_weight += weight
+                    cluster_samples += length
+                if not cluster_weight:
+                    continue
+                cluster_consistency = min(1.0, math.hypot(
+                    cluster_sine, cluster_cosine)/cluster_weight)
+                candidate = (cluster_weight, cluster_consistency, cluster_samples,
+                             math.degrees(math.atan2(cluster_sine, cluster_cosine)) % 360)
+                if best_cluster is None or candidate[:2] > best_cluster[:2]:
+                    best_cluster = candidate
+            stable_cluster = bool(
+                best_cluster and valid_samples >= self.rate*0.48
+                and best_cluster[2] >= self.rate*0.32
+                and best_cluster[0]/weight_sum >= 0.5
+                and best_cluster[1] >= max(0.8, self.direction_min_consistency))
+        known = valid_samples > 0 and (not reasons or stable_cluster)
+        if stable_cluster:
+            consistency = best_cluster[1]
+            reasons = []
+        angle = (best_cluster[3] if stable_cluster else
+                 math.degrees(math.atan2(sine, cosine)) % 360) if known else None
         rejected_samples = {}
         for start, end, reason in self.direction_rejection_spans:
             length = max(0, min(end, limit)-start)
