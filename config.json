@@ -61,5 +61,22 @@
   "asr_direction_min_coverage": 0.3,
   "asr_direction_min_consistency": 0.7,
   "direction_unknown_log_enabled": true,
-  "direction_sector_deg": 30
+  "direction_sector_deg": 30,
+  "servo": {
+    "enabled": true,
+    "dry_run": false,
+    "device": "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5CF7027363-if00",
+    "servo_id": 1,
+    "baudrate": 1000000,
+    "center_position": 2048,
+    "direction_sign": 1,
+    "mirror": false,
+    "angle_offset_deg": 0.0,
+    "min_angle_deg": -30.0,
+    "max_angle_deg": 30.0,
+    "max_step_deg": 5.0,
+    "deadband_deg": 2.0,
+    "min_interval_seconds": 0.2,
+    "settle_seconds": 0.2
+  }
 }

@@ -50,7 +50,11 @@ class InterfaceTests(unittest.TestCase):
         event = {'kind': 'result', 'sequence': 1, 'text': '你好', 'direction_deg': 68,
                  'direction_consistency': 0.8, 'recognition_seconds': 0.4, 'reason': 'silence'}
         application.asr_service = SimpleNamespace(poll=lambda: [event])
+        servo_events = []
+        application.servo_worker = SimpleNamespace(
+            submit=lambda sequence, angle: servo_events.append((sequence, angle)))
         application.poll_asr()
+        self.assertEqual(servo_events, [(1, 68)])
         self.assertEqual(application.display_angle, 68)
         self.assertEqual(application.live_direction['angle'], 68)
         self.assertAlmostEqual(application.live_direction['valid_until']-time.monotonic(), 2.0, delta=0.1)
@@ -96,6 +100,7 @@ class InterfaceTests(unittest.TestCase):
         application.asr_result_seconds = 0.0
         application.asr_label = SimpleNamespace(configure=lambda **kwargs: None)
         application.render_transcripts = lambda: None
+        application.servo_worker = None
         rejected = [
             {'sequence': 1, 'text': '嗯', 'reason': 'silence', 'direction_speech_seconds': 0.2},
             {'sequence': 2, 'text': '今天天气怎么样', 'reason': 'max_duration',

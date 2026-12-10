@@ -1,6 +1,6 @@
 .deps/
-.venv/
-models/
+.venv
+models
 sherpa-onnx-*.tar.*
 __pycache__/
 *.py[cod]

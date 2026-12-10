@@ -173,6 +173,10 @@ class Application:
         self.view = CyberpunkView(self)
         if cfg['asr_enabled']:
             self.asr_service = AsrService(dict(cfg))
+        self.servo_worker = None
+        if self.asr_service and cfg.get('servo', {}).get('enabled', False):
+            from companion.worker import ServoWorker
+            self.servo_worker = ServoWorker(cfg['servo'])
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.start_capture()
         self.root.after(30, self.tick)
@@ -431,6 +435,8 @@ class Application:
                                         + self.cfg.get('sentence_direction_hold_seconds', 2.0)),
                                 }
                                 self.display_angle = event['direction_deg']
+                                if self.servo_worker is not None:
+                                    self.servo_worker.submit(event['sequence'], event['direction_deg'])
                         self.asr_message_key = 'asr_result' if length_ok else 'asr_filtered'
                         self.asr_result_seconds = event['recognition_seconds']
                     else:
@@ -466,6 +472,8 @@ class Application:
         self.worker.join(timeout=3)
         if self.asr_service:
             self.asr_service.close()
+        if self.servo_worker is not None:
+            self.servo_worker.close()
         self.root.destroy()
 
     def run(self):
