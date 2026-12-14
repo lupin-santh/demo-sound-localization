@@ -75,6 +75,10 @@ class ServoWorker:
                 except queue.Empty:
                     continue
                 try:
+                    if driver is not None:
+                        # 上次动作后可能有外力或掉电，按本次唤醒时的实测位置判断死区。
+                        actual_position = driver.read_position()
+                        last_target = position_to_servo_angle(actual_position, self.cfg)
                     requested = pointer_to_servo_angle(pointer, self.cfg)
                     difference = wrap180(requested-last_target)
                     if abs(difference) < self.cfg.get('deadband_deg', 2.0):
@@ -94,11 +98,23 @@ class ServoWorker:
                     if driver is not None:
                         driver.write_goal_position(target_position)
                         last_command = time.monotonic()
-                        if self.stop.wait(self.cfg.get('settle_seconds', 0.2)):
+                        deadline = last_command+self.cfg.get('settle_seconds', 1.0)
+                        tolerance = self.cfg.get('position_tolerance', 12)
+                        while True:
+                            if self.stop.wait(0.1):
+                                break
+                            actual_position = driver.read_position()
+                            if abs(actual_position-target_position) <= tolerance:
+                                status = 'completed'
+                                break
+                            if time.monotonic() >= deadline:
+                                status = 'feedback_timeout'
+                                break
+                        if self.stop.is_set():
                             break
-                        actual_position = driver.read_position()
-                        status = 'completed'
-                    last_target = target
+                        last_target = position_to_servo_angle(actual_position, self.cfg)
+                    else:
+                        last_target = target
                     self._log(status, sequence, pointer, requested, target,
                               target_position, actual_position)
                 except Exception as exc:

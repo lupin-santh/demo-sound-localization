@@ -174,7 +174,8 @@ class Application:
         if cfg['asr_enabled']:
             self.asr_service = AsrService(dict(cfg))
         self.servo_worker = None
-        if self.asr_service and cfg.get('servo', {}).get('enabled', False):
+        steer = self.asr_service is not None or cfg.get('pointer_on_wake_only', False)
+        if steer and not args.wav and cfg.get('servo', {}).get('enabled', False):
             from companion.worker import ServoWorker
             self.servo_worker = ServoWorker(cfg['servo'])
         self.root.protocol('WM_DELETE_WINDOW', self.close)
@@ -426,6 +427,7 @@ class Application:
                             self.transcripts = self.transcripts[-20:]
                             self.render_transcripts()
                             if (self.sentence_direction_mode
+                                    and not self.cfg.get('pointer_on_wake_only', False)
                                     and event.get('reason') in ('silence', 'end_of_input')
                                     and event.get('direction_deg') is not None):
                                 self.live_direction = {
@@ -522,7 +524,13 @@ def main():
         except ImportError:
             raise RuntimeError('Tk missing: sudo apt install python3-tk; use --probe without a display')
         try:
-            return Application(tk, cfg, args).run()
+            application_class = Application
+            if cfg.get('interaction', {}).get('enabled', False) and not args.demo:
+                if args.no_vad:
+                    raise ValueError('ODAS wake-word interaction requires VAD')
+                from src.companion_app import CompanionApplication
+                application_class = CompanionApplication
+            return application_class(tk, cfg, args).run()
         except tk.TclError as exc:
             raise RuntimeError(f'Unable to open window: {exc}; run on a graphical desktop or use --probe')
     except (OSError, RuntimeError, ValueError, KeyError) as exc:

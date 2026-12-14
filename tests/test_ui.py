@@ -81,6 +81,14 @@ class InterfaceTests(unittest.TestCase):
         application.asr_service = SimpleNamespace(poll=lambda: [{'kind': 'error', 'sequence': 3, 'message': 'model error'}])
         application.poll_asr()
         self.assertEqual(application.live_direction['angle'], 68)
+        application.cfg['pointer_on_wake_only'] = True
+        application.asr_service = SimpleNamespace(poll=lambda: [{
+            'kind': 'result', 'sequence': 4, 'text': '普通指令', 'direction_deg': 120,
+            'direction_consistency': 0.9, 'direction_speech_seconds': 1.0,
+            'recognition_seconds': 0.1, 'reason': 'silence'}])
+        application.poll_asr()
+        self.assertEqual(application.display_angle, 68)
+        self.assertEqual(servo_events, [(1, 68)])
 
     def test_short_empty_and_forced_segments_do_not_move_pointer(self):
         application = Application.__new__(Application)

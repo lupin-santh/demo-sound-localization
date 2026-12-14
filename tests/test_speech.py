@@ -23,7 +23,7 @@ class SpeechTests(unittest.TestCase):
     def setUp(self):
         with open('config.json') as file:
             self.cfg = json.load(file)
-        self.cfg.update(vad_enabled=True, asr_enabled=False, vad_mode=2, gate_dbfs=-43)
+        self.cfg.update(angle_offset_deg=0, mirror=False, vad_enabled=True, asr_enabled=False, vad_mode=2, gate_dbfs=-43)
 
     def test_stream_alignment_and_channel(self):
         fake = FakeVAD([False]*30)

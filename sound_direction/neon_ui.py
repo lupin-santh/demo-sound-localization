@@ -120,7 +120,8 @@ class CyberpunkView:
         self.text_label(radar, 'direction', 11, COLORS['text'], bold=True).pack(anchor='w', padx=18, pady=(16, 0))
         owner.canvas = tk.Canvas(radar, bg=COLORS['panel'], bd=0, highlightthickness=0, height=340)
         owner.canvas.pack(fill='both', expand=True, padx=8, pady=8)
-        self.text_label(radar, 'orientation', 10).pack(pady=(0, 14))
+        orientation = 'wake_orientation' if owner.cfg.get('pointer_on_wake_only') else 'orientation'
+        self.text_label(radar, orientation, 10).pack(pady=(0, 14))
 
         sidebar = tk.Frame(body, bg=COLORS['bg'])
         sidebar.grid(row=0, column=1, sticky='nsew')
@@ -276,6 +277,8 @@ class CyberpunkView:
             self.draw_static_radar(*size)
         c.delete('dynamic')
         cx, cy, radius = self.radar_geometry
+        uncertain = (owner.live_direction.get('wake_uncertain', False)
+                     and time.monotonic() < owner.live_direction['valid_until'])
         if owner.alive:
             a = math.radians(owner.display_angle)
             if owner.voice_direction_mode:
@@ -295,13 +298,15 @@ class CyberpunkView:
         else:
             c.create_line(cx-12, cy, cx+12, cy, fill='#315064', width=2, tags='dynamic')
             c.create_line(cx, cy-12, cx, cy+12, fill='#315064', width=2, tags='dynamic')
-            c.create_text(cx, cy+40, text=owner.tr('source'), fill=COLORS['muted'], font=('sans', 12), tags='dynamic')
+            c.create_text(cx, cy+40, text=owner.tr('wake_uncertain' if uncertain else 'source'), fill=COLORS['muted'], font=('sans', 12), tags='dynamic')
         status_key = 'tracking'
         status, color = (owner.tr(status_key), COLORS['cyan']) if owner.alive else (owner.tr('waiting'), COLORS['muted'])
         if owner.error:
             status, color = owner.tr('device_failed'), COLORS['error']
         elif owner.done:
             status, color = owner.tr('playback_ended'), COLORS['amber']
+        elif uncertain:
+            status, color = owner.tr('direction_unknown'), COLORS['amber']
         self.lock_label.configure(text='●  '+status, fg=color)
         angle_text = (owner.tr('angle_range', angle=round(owner.display_angle) % 360,
                                half=owner.direction_half_width) if owner.voice_direction_mode else
@@ -350,5 +355,7 @@ class CyberpunkView:
             else:
                 prefix = owner.tr('demo_audio') if owner.args.demo else ''
                 prompt = 'speak_live' if owner.voice_direction_mode and not owner.sentence_direction_mode else 'speak'
+                if owner.cfg.get('pointer_on_wake_only'):
+                    prompt = 'wake_hint'
                 text, color = prefix+owner.tr(prompt), COLORS['muted']
             owner.footer.configure(text=text, fg=color)

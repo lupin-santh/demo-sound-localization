@@ -12,9 +12,27 @@ def wrap180(angle):
 
 
 def pointer_to_servo_angle(pointer_deg, cfg):
-    angle = -float(pointer_deg) if cfg.get('mirror', False) else float(pointer_deg)
-    angle = wrap180(angle+cfg.get('angle_offset_deg', 0.0))
-    return max(cfg.get('min_angle_deg', -30.0), min(cfg.get('max_angle_deg', 30.0), angle))
+    raw_angle = -float(pointer_deg) if cfg.get('mirror', False) else float(pointer_deg)
+    raw_angle += cfg.get('angle_offset_deg', 0.0)
+    center = cfg.get('center_position', 2048)
+    sign = cfg.get('direction_sign', 1)
+    if sign not in (-1, 1):
+        raise ServoError('direction_sign must be 1 or -1')
+    minimum = cfg.get('min_angle_deg', -30.0)
+    maximum = cfg.get('max_angle_deg', 30.0)
+    candidates = []
+    for turns in (-1, 0, 1):
+        angle = max(minimum, min(maximum, raw_angle+turns*360))
+        position = center+sign*angle*4096/360
+        if 0 <= position <= 4095:
+            candidates.append(angle)
+    for position in (0, 4095):
+        angle = (position-center)*360/(sign*4096)
+        if minimum <= angle <= maximum:
+            candidates.append(angle)
+    if not candidates:
+        raise ServoError('No reachable servo angle in configured range')
+    return min(candidates, key=lambda angle: abs(wrap180(angle-raw_angle)))
 
 
 def servo_angle_to_position(angle_deg, cfg):

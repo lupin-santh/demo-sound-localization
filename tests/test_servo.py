@@ -54,6 +54,14 @@ class ServoMappingTests(unittest.TestCase):
         self.assertEqual(pointer_to_servo_angle(10, dict(cfg, mirror=True)), -10)
         self.assertEqual(pointer_to_servo_angle(350, dict(cfg, angle_offset_deg=30)), 20)
         self.assertEqual(wrap180(-180), 180)
+        calibrated = {'center_position': 993, 'min_angle_deg': -150, 'max_angle_deg': 150}
+        negative_limit = -993*360/4096
+        self.assertEqual(pointer_to_servo_angle(-150, calibrated), 150)
+        self.assertEqual(pointer_to_servo_angle(-120, calibrated), negative_limit)
+        self.assertEqual(pointer_to_servo_angle(193.62, calibrated), 150)
+        self.assertEqual(pointer_to_servo_angle(208.49, calibrated), 150)
+        self.assertEqual(pointer_to_servo_angle(150, calibrated), 150)
+        self.assertEqual(pointer_to_servo_angle(0, calibrated), 0)
 
     def test_position_mapping_in_both_directions(self):
         self.assertEqual(servo_angle_to_position(5, {'center_position': 2048}), 2105)
@@ -104,6 +112,47 @@ class ServoWorkerTests(unittest.TestCase):
             worker.close()
         self.assertTrue(fake.closed)
 
+    def test_full_range_target_reaches_requested_angle_in_one_event(self):
+        fake = FakeServo()
+        events = []
+        worker = ServoWorker(dict(self.cfg, min_angle_deg=-150, max_angle_deg=150,
+                                  max_step_deg=180),
+                             driver_factory=lambda cfg: fake, emit=events.append)
+        try:
+            worker.submit(12, 173.41)
+            event = self.wait_for(events, 12, 'completed')
+            self.assertEqual(event['requested_target_deg'], 150)
+            self.assertEqual(event['servo_target_deg'], 150)
+            self.assertEqual(event['target_position'], 3755)
+            self.assertEqual(fake.writes, [3755])
+        finally:
+            worker.close()
+
+    def test_unfinished_move_uses_real_feedback_instead_of_false_deadband(self):
+        class StalledServo(FakeServo):
+            def write_goal_position(self, position):
+                self.writes.append(position)
+
+        fake = StalledServo()
+        fake.position = 993
+        events = []
+        worker = ServoWorker(dict(self.cfg, center_position=993,
+                                  min_angle_deg=-150, max_angle_deg=150,
+                                  max_step_deg=180),
+                             driver_factory=lambda cfg: fake, emit=events.append)
+        try:
+            worker.submit(20, 193.62)
+            first = self.wait_for(events, 20, 'feedback_timeout')
+            self.assertEqual(first['requested_target_deg'], 150)
+            self.assertEqual(first['actual_position'], 993)
+            worker.submit(21, 208.49)
+            second = self.wait_for(events, 21, 'feedback_timeout')
+            self.assertEqual(second['requested_target_deg'], 150)
+            self.assertEqual(second['actual_position'], 993)
+            self.assertEqual(fake.writes, [2700, 2700])
+        finally:
+            worker.close()
+
     def test_out_of_range_current_position_still_moves_only_one_step(self):
         fake = FakeServo()
         fake.position = 614
@@ -115,6 +164,23 @@ class ServoWorkerTests(unittest.TestCase):
             self.assertEqual(event['requested_target_deg'], 30)
             self.assertAlmostEqual(event['servo_target_deg'], -121.04, places=2)
             self.assertEqual(fake.writes, [671])
+        finally:
+            worker.close()
+
+    def test_absolute_wake_targets_use_measured_center_and_fresh_feedback(self):
+        fake = FakeServo()
+        fake.position = 1538
+        events = []
+        worker = ServoWorker(dict(self.cfg, center_position=1538, min_angle_deg=-150,
+                                  max_angle_deg=150, max_step_deg=180),
+                             driver_factory=lambda cfg: fake, emit=events.append)
+        try:
+            for seq, angle, expected in [(1, 45, 2050), (2, 315, 1026), (3, 0, 1538)]:
+                worker.submit(seq, angle)
+                self.assertEqual(self.wait_for(events, seq, 'completed')['actual_position'], expected)
+            fake.position = 1600
+            worker.submit(4, 0)
+            self.assertEqual(self.wait_for(events, 4, 'completed')['actual_position'], 1538)
         finally:
             worker.close()
 
